@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>チケット管理</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;color:#342d27;background:#f7f4ed}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,480px);background:#fffdf8;border:1px solid #e9e1d5;border-radius:24px;padding:28px;box-shadow:0 12px 35px #46351b12}
+h1{font-size:25px;margin:0 0 6px}.sub{color:#82776b;font-size:13px;margin:0 0 24px}
+label{display:block;font-weight:700;margin-bottom:8px}input{width:100%;font:inherit;font-size:28px;padding:14px;border:2px solid #ded5c8;border-radius:14px;background:white;color:#342d27;outline:none}input:focus{border-color:#9b7954}
+.status{margin:18px 0;padding:20px;border-radius:16px;text-align:center;background:#f2eee7}.status .caption{font-size:13px;color:#786e62}.status strong{display:block;font-size:27px;margin-top:5px}.unused{color:#39764d}.used{color:#a34d42}.unknown{color:#887d70}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions button{font:inherit;font-weight:700;border:0;border-radius:13px;padding:15px 8px;cursor:pointer}.use{background:#a34d42;color:white}.unuse{background:#e7eee5;color:#356847}button:disabled{opacity:.45;cursor:not-allowed}
+.message{min-height:22px;font-size:13px;color:#786e62;margin-top:14px;text-align:center}.foot{border-top:1px solid #eee7dc;margin-top:20px;padding-top:14px;font-size:11px;color:#93897e;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>チケット管理</h1><p class="sub">番号を入力すると、現在の状態を確認できるよ。</p>
+<label for="ticketNo">チケット番号（1〜70）</label>
+<input id="ticketNo" type="number" min="1" max="70" step="1" inputmode="numeric" placeholder="例：12">
+<section class="status" aria-live="polite"><span class="caption">現在の状態</span><strong id="status" class="unknown">番号を入力してね</strong></section>
+<div class="actions"><button id="markUsed" class="use" disabled>使用済みにする</button><button id="markUnused" class="unuse" disabled>未使用にする</button></div>
+<p id="message" class="message" role="status"></p>
+<div class="foot">状態は共有データベースに保存されるよ</div>
+</main>
+<script>
+const SUPABASE_URL = "https://emanvaebtzdytbtxharg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_59TDUP18zcavEgeNiLMhSw_QpB0TdA6";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const input=document.getElementById('ticketNo'), statusEl=document.getElementById('status'), message=document.getElementById('message');
+const usedBtn=document.getElementById('markUsed'), unusedBtn=document.getElementById('markUnused');
+let currentNumber=null, requestId=0;
+function setStatus(status){
+ statusEl.className=status==='used'?'used':status==='unused'?'unused':'unknown';
+ statusEl.textContent=status==='used'?'使用済み':status==='unused'?'未使用':'番号を入力してね';
+ usedBtn.disabled=unusedBtn.disabled=!currentNumber;
+}
+async function loadTicket(){
+ const n=Number(input.value), id=++requestId;
+ currentNumber=Number.isInteger(n)&&n>=1&&n<=70?n:null;
+ message.textContent='';
+ if(!currentNumber){setStatus(null);return}
+ setStatus(null);statusEl.textContent='確認中…';
+ const {data,error}=await db.from('tickets').select('status').eq('ticket_number',n).maybeSingle();
+ if(id!==requestId)return;
+ if(error){statusEl.textContent='読み込みエラー';message.textContent='Supabaseの設定を確認してね。';return}
+ if(!data){statusEl.textContent='未登録';message.textContent='Supabaseで初期データを作成してね。';return}
+ setStatus(data.status);
+}
+input.addEventListener('input',loadTicket);
+async function update(status){
+ const n=currentNumber;if(!n)return;
+ usedBtn.disabled=unusedBtn.disabled=true;message.textContent='更新中…';
+ const {error}=await db.from('tickets').update({status,updated_at:new Date().toISOString()}).eq('ticket_number',n);
+ if(error){message.textContent='更新できなかったよ。Supabaseの設定を確認してね。';usedBtn.disabled=unusedBtn.disabled=false;return}
+ setStatus(status);message.textContent='保存したよ。';
+}
+usedBtn.addEventListener('click',()=>update('used'));
+unusedBtn.addEventListener('click',()=>update('unused'));
+db.channel('tickets-live').on('postgres_changes',{event:'*',schema:'public',table:'tickets'},payload=>{
+ if(payload.new?.ticket_number===currentNumber)loadTicket();
+}).subscribe();
+</script>
+</body></html>
